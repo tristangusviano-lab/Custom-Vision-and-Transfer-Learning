@@ -57,6 +57,10 @@ def build_model(class_count, pretrained):
         else None
     )
     model = models.mobilenet_v2(weights=weights)
+
+    for param in model.features.parameters():
+        param.requires_grad = False
+
     model.classifier[1] = nn.Linear(
         model.last_channel,
         class_count
@@ -67,6 +71,7 @@ def build_model(class_count, pretrained):
 def run_epoch(model, data_loader, criterion, device, optimizer=None):
     training = optimizer is not None
     model.train(training)
+    model.features.eval()
 
     total_loss = 0.0
     total_correct = 0
@@ -99,6 +104,8 @@ def run_epoch(model, data_loader, criterion, device, optimizer=None):
 
 
 def main():
+    torch.manual_seed(42)
+
     train_classes = get_classes(TRAIN_DIR)
     validation_classes = get_classes(VALIDATION_DIR)
 
@@ -116,7 +123,7 @@ def main():
     print("\nLoading training images...")
 
     train_transform = transforms.Compose([
-        transforms.RandomResizedCrop(INPUT_SIZE),
+        transforms.RandomResizedCrop(INPUT_SIZE, scale=(0.65, 1.0)),
         transforms.RandomHorizontalFlip(),
         transforms.ColorJitter(
             brightness=0.2,
@@ -128,8 +135,7 @@ def main():
     ])
 
     validation_transform = transforms.Compose([
-        transforms.Resize(256),
-        transforms.CenterCrop(INPUT_SIZE),
+        transforms.Resize((INPUT_SIZE, INPUT_SIZE)),
         transforms.ToTensor(),
         transforms.Normalize(IMAGE_MEAN, IMAGE_STD)
     ])
@@ -188,7 +194,7 @@ def main():
     ).to(device)
     criterion = nn.CrossEntropyLoss()
     optimizer = torch.optim.Adam(
-        model.parameters(),
+        model.classifier.parameters(),
         lr=LEARNING_RATE
     )
 
