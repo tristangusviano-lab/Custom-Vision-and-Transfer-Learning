@@ -155,6 +155,8 @@ def main():
             "Model class order does not match labels.txt."
         )
 
+    input_size = checkpoint.get("input_size", INPUT_SIZE)
+
     model = models.mobilenet_v2(weights=None)
     model.classifier[1] = nn.Linear(
         model.last_channel,
@@ -165,8 +167,7 @@ def main():
     model.eval()
 
     test_transform = transforms.Compose([
-        transforms.Resize(256),
-        transforms.CenterCrop(INPUT_SIZE),
+        transforms.Resize((input_size, input_size)),
         transforms.ToTensor(),
         transforms.Normalize(IMAGE_MEAN, IMAGE_STD)
     ])
@@ -199,14 +200,17 @@ def main():
 
     y_true = []
     y_pred = []
+    confidences = []
 
     with torch.inference_mode():
         for images, labels in test_loader:
             outputs = model(images.to(device))
-            predictions = outputs.argmax(dim=1).cpu().tolist()
+            probabilities = torch.softmax(outputs, dim=1)
+            batch_confidences, predictions = probabilities.max(dim=1)
 
             y_true.extend(labels.tolist())
-            y_pred.extend(predictions)
+            y_pred.extend(predictions.cpu().tolist())
+            confidences.extend(batch_confidences.cpu().tolist())
 
     if not y_true:
         raise ValueError("No test images were evaluated.")
@@ -219,10 +223,15 @@ def main():
         confusion[true_index, predicted_index] += 1
 
     accuracy = float(np.trace(confusion) / confusion.sum())
+    conf_array = np.array(confidences, dtype=np.float64)
 
     print("\n========== TEST RESULTS ==========")
     print("Images evaluated:", len(y_true))
     print(f"Accuracy: {accuracy * 100:.2f}%")
+    print(
+        f"Confidence (mean / min): "
+        f"{conf_array.mean() * 100:.2f}% / {conf_array.min() * 100:.2f}%"
+    )
     print("\nClassification Report:\n")
     create_classification_report(confusion, class_names)
 
@@ -272,6 +281,7 @@ def main():
     )
     figure.savefig(matrix_path, dpi=300)
     plt.show()
+    plt.close(figure)
 
     print("\nConfusion matrix saved to:")
     print(matrix_path)
